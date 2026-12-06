@@ -36,7 +36,7 @@ services:
           memory: 512M
 
   redis:
-    image: redis:8.10.3-alpine
+    image: redis:8.12.0-alpine
     container_name: platform-redis
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     healthcheck:
@@ -147,7 +147,7 @@ services:
     mem_limit: 512m
 
   n8n:
-    image: n8nio/n8n:2.49.3
+    image: n8nio/n8n:2.50.3
     container_name: platform-n8n
     environment:
       N8N_BASIC_AUTH_ACTIVE: "true"
@@ -185,7 +185,7 @@ services:
     mem_limit: 512m
 
   ollama:
-    image: ollama/ollama:0.40.17
+    image: ollama/ollama:0.40.19
     container_name: platform-ollama
     ports:
       - "11434:11434"
