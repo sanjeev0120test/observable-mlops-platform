@@ -36,7 +36,7 @@ services:
           memory: 512M
 
   redis:
-    image: redis:8.12.1-alpine
+    image: redis:8.12.2-alpine
     container_name: platform-redis
     command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
     healthcheck:
@@ -79,7 +79,7 @@ services:
     mem_limit: 512m
 
   airflow-init:
-    image: apache/airflow:3.4.0-python3.13
+    image: apache/airflow:3.4.1-python3.13
     container_name: platform-airflow-init
     command: airflow db migrate
     environment: &airflow-env
@@ -102,7 +102,7 @@ services:
     mem_limit: 1g
 
   airflow-apiserver:
-    image: apache/airflow:3.4.0-python3.13
+    image: apache/airflow:3.4.1-python3.13
     container_name: platform-airflow-apiserver
     command: airflow api-server
     environment: *airflow-env
@@ -125,7 +125,7 @@ services:
     mem_limit: 1g
 
   airflow-scheduler:
-    image: apache/airflow:3.4.0-python3.13
+    image: apache/airflow:3.4.1-python3.13
     container_name: platform-airflow-scheduler
     command: airflow scheduler
     environment: *airflow-env
@@ -136,7 +136,7 @@ services:
     mem_limit: 1g
 
   airflow-dag-processor:
-    image: apache/airflow:3.4.0-python3.13
+    image: apache/airflow:3.4.1-python3.13
     container_name: platform-airflow-dag-processor
     command: airflow dag-processor
     environment: *airflow-env
@@ -147,7 +147,7 @@ services:
     mem_limit: 512m
 
   n8n:
-    image: n8nio/n8n:2.50.7
+    image: n8nio/n8n:2.50.9
     container_name: platform-n8n
     environment:
       N8N_BASIC_AUTH_ACTIVE: "true"
@@ -185,7 +185,7 @@ services:
     mem_limit: 512m
 
   ollama:
-    image: ollama/ollama:0.40.21
+    image: ollama/ollama:0.40.22
     container_name: platform-ollama
     ports:
       - "11434:11434"
