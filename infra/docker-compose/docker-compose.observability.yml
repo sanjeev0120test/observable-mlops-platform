@@ -48,7 +48,7 @@ services:
     mem_limit: 128m
 
   grafana:
-    image: grafana/grafana:13.4.0
+    image: grafana/grafana:13.4.1
     container_name: platform-grafana
     environment:
       GF_SECURITY_ADMIN_PASSWORD: admin
