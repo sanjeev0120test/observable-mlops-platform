@@ -89,12 +89,19 @@ Python dependencies are declared in `pyproject.toml` groups and locked in
 opens weekly grouped updates; majors stay open for review.
 
 Known note (2026-12-29): `uv.lock` still resolves transitive `pillow==13.0.0`
-(via matplotlib). [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
+(via matplotlib, pulled by mlflow and prophet).
+[GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9)
 / CVE-2026-137940 lists Pillow through 13.0.0 as affected (ImageMath integer
 divide/modulo can raise a hardware exception on crafted mode-`I` images). PyPI
 and GitHub releases currently publish no newer patched Pillow, so the lockfile
 was left unchanged rather than downgrading or pinning an unpublished version.
-Revisit as soon as a patched release is available.
+First-party code does not import Pillow, ImageMath, or matplotlib. Dependabot
+alert #32 stays open because GitHub's advisory still lists no patched version,
+so security updates cannot open the bump yet. `.github/workflows/pillow-patch.yml`
+checks PyPI daily and opens a lockfile pull request as soon as Pillow 13.1.0 or
+newer is published. That job then starts `ci.yml` and auto-merge, because a
+pull request opened with `GITHUB_TOKEN` does not start later workflows on its
+own. Auto-merge lands the bump after `ci-ok`.
 
 ## Disclosure
 

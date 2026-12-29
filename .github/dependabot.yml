@@ -23,6 +23,8 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+      exclude:
+        - "pillow"
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
