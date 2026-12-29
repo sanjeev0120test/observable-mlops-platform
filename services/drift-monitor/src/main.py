@@ -103,17 +103,47 @@ def _resolve_current_dataset(requested: str) -> Path | None:
     if requested is None or not str(requested).strip():
         return None
 
-    raw = Path(str(requested).strip()).expanduser()
-    resolved = raw.resolve() if raw.is_absolute() else (Path.cwd() / raw).resolve()
+    text = str(requested).strip()
+    if "\x00" in text:
+        raise HTTPException(
+            status_code=400,
+            detail="current_dataset must resolve under the allowlisted data root",
+        )
+    if text == REFERENCE_DATA_PATH:
+        return None
+
     roots = _allowed_data_roots()
-    if not any(_path_is_within(resolved, root) for root in roots):
+    raw = Path(text)
+    if ".." in raw.parts:
+        raise HTTPException(
+            status_code=400,
+            detail="current_dataset must resolve under the allowlisted data root",
+        )
+
+    resolved: Path | None = None
+    if raw.is_absolute():
+        candidate = raw.resolve()
+        if any(_path_is_within(candidate, root) for root in roots):
+            resolved = candidate
+    else:
+        for root in roots:
+            candidate = (root / raw).resolve()
+            if _path_is_within(candidate, root):
+                resolved = candidate
+                break
+        if resolved is None:
+            cwd_candidate = (Path.cwd() / raw).resolve()
+            if any(_path_is_within(cwd_candidate, root) for root in roots):
+                resolved = cwd_candidate
+
+    if resolved is None:
         raise HTTPException(
             status_code=400,
             detail="current_dataset must resolve under the allowlisted data root",
         )
 
     reference = Path(REFERENCE_DATA_PATH).expanduser().resolve()
-    if resolved == reference or str(requested) == REFERENCE_DATA_PATH:
+    if resolved == reference:
         return None
     if not resolved.is_file():
         return None
