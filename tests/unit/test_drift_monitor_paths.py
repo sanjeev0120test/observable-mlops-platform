@@ -100,7 +100,9 @@ class TestPathAllowlisting:
         candidate = Path("data") / "synthetic" / "pod_metrics.parquet"
         # Missing generated parquet still stays inside the repo data root.
         resolved = drift_main._resolve_current_dataset(str(candidate))
-        assert resolved is None or resolved == candidate.resolve()
+        expected = candidate.resolve()
+        synthetic = (_REPO_ROOT / "data" / "synthetic" / candidate.name).resolve()
+        assert resolved is None or resolved in {expected, synthetic}
 
 
 class TestModelNameSanitization:

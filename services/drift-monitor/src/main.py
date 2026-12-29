@@ -72,6 +72,7 @@ REFERENCE_DATA_PATH = os.getenv(
 )
 
 _MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_DATASET_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(parquet|csv)$")
 _reference_df: pd.DataFrame | None = None
 
 
@@ -93,6 +94,35 @@ def _path_is_within(path: Path, root: Path) -> bool:
         return False
 
 
+def _reject_dataset_path() -> None:
+    raise HTTPException(
+        status_code=400,
+        detail="current_dataset must resolve under the allowlisted data root",
+    )
+
+
+def _normalized_under_root(path_text: str, root: Path) -> bool:
+    """Return True when a normalized path string stays inside root."""
+    root_norm = os.path.normcase(os.path.normpath(str(root)))
+    path_norm = os.path.normcase(os.path.normpath(path_text))
+    try:
+        return os.path.commonpath([root_norm, path_norm]) == root_norm
+    except ValueError:
+        return False
+
+
+def _allowlisted_dataset_file(filename: str) -> Path | None:
+    """Open only a sanitized basename under an allowlisted root."""
+    if _DATASET_FILE_RE.fullmatch(filename) is None:
+        _reject_dataset_path()
+    for root in _allowed_data_roots():
+        for folder in (root, root / "synthetic"):
+            candidate = folder / filename
+            if candidate.is_file() and _path_is_within(candidate, root):
+                return candidate
+    return None
+
+
 def _resolve_current_dataset(requested: str) -> Path | None:
     """Resolve current_dataset under the allowlisted data root.
 
@@ -104,48 +134,21 @@ def _resolve_current_dataset(requested: str) -> Path | None:
         return None
 
     text = str(requested).strip()
-    if "\x00" in text:
-        raise HTTPException(
-            status_code=400,
-            detail="current_dataset must resolve under the allowlisted data root",
-        )
+    if "\x00" in text or ".." in Path(text.replace("\\", "/")).parts:
+        _reject_dataset_path()
     if text == REFERENCE_DATA_PATH:
         return None
 
-    roots = _allowed_data_roots()
-    raw = Path(text)
-    if ".." in raw.parts:
-        raise HTTPException(
-            status_code=400,
-            detail="current_dataset must resolve under the allowlisted data root",
-        )
+    filename = os.path.basename(text.replace("\\", "/"))
+    if Path(text).is_absolute() or (len(text) >= 2 and text[1] == ":"):
+        if not any(_normalized_under_root(text, root) for root in _allowed_data_roots()):
+            _reject_dataset_path()
 
-    resolved: Path | None = None
-    if raw.is_absolute():
-        candidate = raw.resolve()
-        if any(_path_is_within(candidate, root) for root in roots):
-            resolved = candidate
-    else:
-        for root in roots:
-            candidate = (root / raw).resolve()
-            if _path_is_within(candidate, root):
-                resolved = candidate
-                break
-        if resolved is None:
-            cwd_candidate = (Path.cwd() / raw).resolve()
-            if any(_path_is_within(cwd_candidate, root) for root in roots):
-                resolved = cwd_candidate
-
+    resolved = _allowlisted_dataset_file(filename)
     if resolved is None:
-        raise HTTPException(
-            status_code=400,
-            detail="current_dataset must resolve under the allowlisted data root",
-        )
-
-    reference = Path(REFERENCE_DATA_PATH).expanduser().resolve()
-    if resolved == reference:
         return None
-    if not resolved.is_file():
+    reference = Path(REFERENCE_DATA_PATH).expanduser().resolve()
+    if resolved.resolve() == reference:
         return None
     return resolved
 
