@@ -1,0 +1,109 @@
+name: pillow-patch
+
+# Daily loop for GHSA-rr9w-vmjp-9cg9. GitHub's advisory still lists no patched
+# Pillow version, so Dependabot security updates cannot open the bump yet.
+# When PyPI publishes 13.1.0 or newer, this workflow refreshes uv.lock and
+# opens a pull request. GITHUB_TOKEN pull requests do not start later
+# workflows, so this job then dispatches ci.yml and auto-merge.yml.
+
+on:
+  schedule:
+    - cron: "23 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: pillow-patch
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    name: bump pillow when patched
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.7"
+          python-version: "3.14"
+
+      - name: Check whether a patched Pillow is published
+        id: check
+        run: |
+          set -euo pipefail
+          set +e
+          python scripts/bump_pillow_if_patched.py
+          status=$?
+          set -e
+          if [ "$status" -eq 10 ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          elif [ "$status" -eq 0 ]; then
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            exit "$status"
+          fi
+
+      - name: Refresh the lockfile to the patched Pillow
+        if: steps.check.outputs.needed == 'true'
+        run: |
+          set -euo pipefail
+          uv lock --upgrade-package pillow
+          python - <<'PY'
+          from pathlib import Path
+          import importlib.util
+          spec = importlib.util.spec_from_file_location(
+              "bump_pillow_if_patched", "scripts/bump_pillow_if_patched.py"
+          )
+          module = importlib.util.module_from_spec(spec)
+          spec.loader.exec_module(module)
+          version = module.lock_pillow_version(Path("uv.lock").read_text(encoding="utf-8"))
+          if module.parse_version(version) < module.PATCHED:
+              raise SystemExit(f"lockfile still has unpatched pillow {version}")
+          print(f"locked pillow {version}")
+          PY
+
+      - name: Open or update the bump pull request
+        if: steps.check.outputs.needed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- uv.lock; then
+            echo "uv.lock did not change"
+            exit 0
+          fi
+          branch="automation/pillow-patched"
+          if gh pr list --head "$branch" --state open --json number --jq '.[0].number' | grep -q '[0-9]'; then
+            echo "pull request already open for $branch"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git checkout -B "$branch"
+            git add uv.lock
+            git commit -m "Bump transitive Pillow to the patched release."
+            gh auth setup-git
+            git push -u origin "HEAD:refs/heads/$branch"
+            body="${RUNNER_TEMP}/pillow-pr.md"
+            {
+              echo "## Summary"
+              echo "- Refresh \`uv.lock\` so transitive Pillow is 13.1.0 or newer."
+              echo "- Close GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 once CI is green."
+              echo
+              echo "## Test plan"
+              echo "- [ ] Required \`ci-ok\` check passes"
+            } > "$body"
+            gh pr create --base main --head "$branch" \
+              --title "Bump transitive Pillow to the patched release" \
+              --body-file "$body"
+          fi
+          gh workflow run ci.yml --ref "$branch"
+          gh workflow run auto-merge.yml --ref main
