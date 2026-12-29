@@ -49,7 +49,8 @@ with no additional platform bug.
 - Drift monitor `POST /api/v1/check-drift` resolves `current_dataset` under the
   repository `data/` directory or the parent of `REFERENCE_DATA_PATH`. Paths that
   escape that root are rejected. Report filenames accept `model_name` values
-  matching `[A-Za-z0-9._-]+` only.
+  matching `[A-Za-z0-9._-]+` only, then the resolved report path must stay
+  under the report output directory.
 - Drift monitor does not ship a silent Airflow `admin` password. Set
   `AIRFLOW_PASSWORD` in the environment. The lab default is used only when
   `AIRFLOW_PASSWORD` is unset **and** `DRIFT_MONITOR_ALLOW_INSECURE_DEFAULTS=1`.

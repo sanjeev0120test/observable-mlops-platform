@@ -9,8 +9,12 @@ on:
     paths:
       - "services/**"
       - "infra/docker-compose/**"
+      - "infra/terraform/**"
+      - "platform/**"
+      - "aiops/policies/kyverno/**"
       - "pyproject.toml"
       - "uv.lock"
+      - "trivy.yaml"
       - ".github/workflows/security.yml"
   schedule:
     - cron: "17 5 * * 1"
@@ -73,11 +77,13 @@ jobs:
           scan-type: fs
           scan-ref: .
           scanners: vuln,misconfig,secret
-          skip-dirs: docs,rehearsal-results
+          skip-dirs: docs,rehearsal-results,aiops/policies/kyverno/tests
+          trivy-config: trivy.yaml
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           format: sarif
           output: trivy.sarif
+          limit-severities-for-sarif: true
           exit-code: "0"
       - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
