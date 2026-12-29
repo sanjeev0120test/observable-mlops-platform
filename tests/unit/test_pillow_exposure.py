@@ -83,5 +83,6 @@ def test_security_policy_documents_the_pillow_wait_and_daily_bump():
 def test_pillow_patch_workflow_starts_required_ci_after_opening_a_pr():
     text = (ROOT / ".github/workflows/pillow-patch.yml").read_text(encoding="utf-8")
     assert "persist-credentials: false" in text
+    assert "enable-cache: false" in text
     assert "gh workflow run ci.yml" in text
     assert "gh workflow run auto-merge.yml" in text
