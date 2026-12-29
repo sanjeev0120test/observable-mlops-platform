@@ -129,10 +129,12 @@ def _contained_path(root: Path, candidate: Path) -> Path:
     check against the root prefix. Keep that barrier in this helper and again
     at the filesystem sink.
     """
-    root_real = os.path.realpath(os.path.expanduser(str(root)))
-    candidate_real = os.path.realpath(os.path.expanduser(str(candidate)))
+    root_real = os.path.realpath(str(root))
+    candidate_real = os.path.realpath(str(candidate))
     prefix = root_real if root_real.endswith(os.sep) else root_real + os.sep
     if candidate_real != root_real and not candidate_real.startswith(prefix):
+        raise ValueError("report path escaped the output directory")
+    if not candidate_real.startswith(root_real):
         raise ValueError("report path escaped the output directory")
     return Path(candidate_real)
 
@@ -169,18 +171,19 @@ def _generate_evidently_report(
         snapshot = report.run(
             current_data=current_df[feature_cols], reference_data=reference_df[feature_cols]
         )
-        # Keep the CodeQL-recognized realpath/startswith barrier in the same
-        # function as mkdir/save_html. Helper sanitizers are not always treated
-        # as covering a later path use.
-        root_real = os.path.realpath(os.path.expanduser(str(report_output_dir)))
-        candidate_real = os.path.realpath(os.path.expanduser(str(output_path)))
-        prefix = root_real if root_real.endswith(os.sep) else root_real + os.sep
-        if candidate_real != root_real and not candidate_real.startswith(prefix):
+        # CodeQL py/path-injection recognizes os.path.realpath + str.startswith.
+        # pathlib Path.mkdir/resolve re-taint the value, so keep the sink on
+        # the sanitized string.
+        base_path = os.path.realpath(str(report_output_dir))
+        fullpath = os.path.realpath(str(output_path))
+        prefix = base_path if base_path.endswith(os.sep) else base_path + os.sep
+        if fullpath != base_path and not fullpath.startswith(prefix):
             raise ValueError("report path escaped the output directory")
-        safe_path = Path(candidate_real)
-        safe_path.parent.mkdir(parents=True, exist_ok=True)
-        snapshot.save_html(str(safe_path))
-        logger.info("Evidently report saved to %s", safe_path)
+        if not fullpath.startswith(base_path):
+            raise ValueError("report path escaped the output directory")
+        os.makedirs(os.path.dirname(fullpath), exist_ok=True)
+        snapshot.save_html(fullpath)
+        logger.info("Evidently report saved to %s", fullpath)
     except Exception as e:
         logger.warning("Evidently report generation failed: %s", e)
 
