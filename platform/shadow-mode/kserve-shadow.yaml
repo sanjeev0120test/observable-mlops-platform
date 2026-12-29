@@ -62,10 +62,33 @@ spec:
     spec:
       template:
         spec:
+          automountServiceAccountToken: false
           restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
           containers:
             - name: comparator
               image: python:3.14-slim
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                privileged: false
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "64Mi"
+                limits:
+                  cpu: "200m"
+                  memory: "128Mi"
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
               env:
                 - name: MLFLOW_TRACKING_URI
                   value: "http://mlflow.platform:5000"
@@ -122,3 +145,6 @@ spec:
                           print(f"NO PROMOTE: delta={delta:.4f} <= {threshold}")
                   else:
                       print("Cannot compare — metrics unavailable")
+          volumes:
+            - name: tmp
+              emptyDir: {}

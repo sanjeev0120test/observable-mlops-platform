@@ -19,8 +19,10 @@ sys.path.insert(0, str(_REPO_ROOT / "services" / "drift-monitor" / "src"))
 
 from drift_engine import (  # noqa: E402
     _compute_psi,
+    _contained_path,
     _run_ks_test,
     _run_mmd_test,
+    _safe_report_path,
     compute_drift,
     RETRAIN_PSI_THRESHOLD,
 )
@@ -184,3 +186,19 @@ class TestComputeDrift:
         # Should not raise — computes on available columns
         result = compute_drift(stable_df, minimal_current)
         assert result.psi_score >= 0.0
+
+
+class TestSafeReportPath:
+    def test_safe_model_name_stays_under_report_dir(self, tmp_path):
+        path = _safe_report_path(tmp_path, "pod-failure-prediction")
+        assert path == (tmp_path / "drift_report_pod-failure-prediction.html").resolve()
+
+    @pytest.mark.parametrize("name", ["../etc/passwd", "foo/bar", "foo bar", "", "modèle"])
+    def test_unsafe_model_name_is_rejected(self, tmp_path, name):
+        with pytest.raises(ValueError):
+            _safe_report_path(tmp_path, name)
+
+    def test_contained_path_rejects_escape(self, tmp_path):
+        outside = tmp_path.parent / "outside.html"
+        with pytest.raises(ValueError):
+            _contained_path(tmp_path, outside)

@@ -7,6 +7,8 @@ test on pod metrics. Generates an Evidently HTML drift report and returns DriftM
 from __future__ import annotations
 
 import logging
+import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,6 +17,9 @@ import pandas as pd
 from scipy import stats
 
 logger = logging.getLogger(__name__)
+
+_SAFE_MODEL_NAME = re.compile(r"^[A-Za-z0-9._-]+$")
+_SAFE_REPORT_NAME = re.compile(r"^drift_report_[A-Za-z0-9._-]+\.html$")
 
 
 @dataclass
@@ -117,11 +122,45 @@ def _run_mmd_test(
     return float((exceed + 1) / (n_permutations + 1))
 
 
+def _contained_path(root: Path, candidate: Path) -> Path:
+    """Return candidate only when it stays inside root after realpath.
+
+    CodeQL py/path-injection recognizes os.path.realpath plus a startswith
+    check against the root prefix. Keep that barrier in this helper and again
+    at the filesystem sink.
+    """
+    root_real = os.path.realpath(str(root))
+    candidate_real = os.path.realpath(str(candidate))
+    prefix = root_real if root_real.endswith(os.sep) else root_real + os.sep
+    if candidate_real != root_real and not candidate_real.startswith(prefix):
+        raise ValueError("report path escaped the output directory")
+    if not candidate_real.startswith(root_real):
+        raise ValueError("report path escaped the output directory")
+    return Path(candidate_real)
+
+
+def _safe_report_path(report_output_dir: Path, model_name: str) -> Path:
+    """Build a report path that cannot escape the output directory.
+
+    model_name is untrusted when compute_drift is called from the HTTP API.
+    Only a conservative basename is joined, then the resolved path is checked
+    against the resolved report root.
+    """
+    if not model_name or _SAFE_MODEL_NAME.fullmatch(model_name) is None:
+        raise ValueError("model_name must match [A-Za-z0-9._-]+")
+    filename = f"drift_report_{model_name}.html"
+    if _SAFE_REPORT_NAME.fullmatch(filename) is None:
+        raise ValueError("report filename must be a sanitized basename")
+    root = Path(report_output_dir)
+    return _contained_path(root, root / filename)
+
+
 def _generate_evidently_report(
     reference_df: pd.DataFrame,
     current_df: pd.DataFrame,
     feature_cols: list[str],
     output_path: Path,
+    report_output_dir: Path,
 ) -> None:
     """Generate Evidently (0.7+) HTML drift report."""
     try:
@@ -132,9 +171,19 @@ def _generate_evidently_report(
         snapshot = report.run(
             current_data=current_df[feature_cols], reference_data=reference_df[feature_cols]
         )
-        output_path.parent.mkdir(parents=True, exist_ok=True)
-        snapshot.save_html(str(output_path))
-        logger.info("Evidently report saved to %s", output_path)
+        # CodeQL py/path-injection recognizes os.path.realpath + str.startswith.
+        # pathlib Path.mkdir/resolve re-taint the value, so keep the sink on
+        # the sanitized string.
+        base_path = os.path.realpath(str(report_output_dir))
+        fullpath = os.path.realpath(str(output_path))
+        prefix = base_path if base_path.endswith(os.sep) else base_path + os.sep
+        if fullpath != base_path and not fullpath.startswith(prefix):
+            raise ValueError("report path escaped the output directory")
+        if not fullpath.startswith(base_path):
+            raise ValueError("report path escaped the output directory")
+        os.makedirs(os.path.dirname(fullpath), exist_ok=True)
+        snapshot.save_html(fullpath)
+        logger.info("Evidently report saved to %s", fullpath)
     except Exception as e:
         logger.warning("Evidently report generation failed: %s", e)
 
@@ -173,8 +222,10 @@ def compute_drift(
 
     report_path = None
     try:
-        report_file = report_output_dir / f"drift_report_{model_name}.html"
-        _generate_evidently_report(reference_df, current_df, feature_cols, report_file)
+        report_file = _safe_report_path(report_output_dir, model_name)
+        _generate_evidently_report(
+            reference_df, current_df, feature_cols, report_file, report_output_dir
+        )
         report_path = str(report_file)
     except Exception as e:
         logger.warning("Report generation skipped: %s", e)
