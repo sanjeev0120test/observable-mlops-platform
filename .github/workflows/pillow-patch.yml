@@ -35,6 +35,7 @@ jobs:
         with:
           version: "0.13.7"
           python-version: "3.14"
+          enable-cache: false
 
       - name: Check whether a patched Pillow is published
         id: check
