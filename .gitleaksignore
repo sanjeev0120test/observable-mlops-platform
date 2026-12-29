@@ -1,0 +1,7 @@
+# Historical findings already removed from HEAD. Rotate any credential that
+# ever landed in git; these fingerprints only keep full-history scans honest.
+60bd1d97bdc39593924ff4b995ed74a007ae9615:.github/workflows/03-drift-detection.yml:curl-auth-user:240
+60bd1d97bdc39593924ff4b995ed74a007ae9615:.github/workflows/01-observability.yml:curl-auth-user:88
+60bd1d97bdc39593924ff4b995ed74a007ae9615:.github/workflows/01-observability.yml:curl-auth-user:95
+60bd1d97bdc39593924ff4b995ed74a007ae9615:.github/workflows/01-observability.yml:curl-auth-user:102
+de25f4d809e43691f7bc1348630905654e285fd8:infra/docker-compose/docker-compose.mlops-core.yml:generic-api-key:90
