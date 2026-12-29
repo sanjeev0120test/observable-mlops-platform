@@ -53,6 +53,9 @@ services:
       MLFLOW_TRACKING_URI: http://mlflow:5000
       DAGSHUB_TOKEN: ${DAGSHUB_TOKEN:-}
       REPORT_OUTPUT_DIR: /app/reports
+      AIRFLOW_URL: http://airflow-apiserver:8080
+      AIRFLOW_USER: ${AIRFLOW_USER:-admin}
+      AIRFLOW_PASSWORD: ${AIRFLOW_PASSWORD:-admin}
     ports:
       - "8002:8000"
     volumes:

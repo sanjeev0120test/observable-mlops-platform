@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from pathlib import Path
 
 import httpx
@@ -63,7 +64,6 @@ REPORT_DIR.mkdir(parents=True, exist_ok=True)
 MLFLOW_TRACKING_URI = os.getenv("MLFLOW_TRACKING_URI", "http://mlflow:5000")
 AIRFLOW_URL = os.getenv("AIRFLOW_URL", "http://airflow-apiserver:8080")
 AIRFLOW_USER = os.getenv("AIRFLOW_USER", "admin")
-AIRFLOW_PASSWORD = os.getenv("AIRFLOW_PASSWORD", "admin")
 
 # Reference dataset path — materialized at startup from DVC or env override
 REFERENCE_DATA_PATH = os.getenv(
@@ -71,7 +71,117 @@ REFERENCE_DATA_PATH = os.getenv(
     "data/synthetic/pod_metrics.parquet",
 )
 
+_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
+_DATASET_FILE_RE = re.compile(r"^[A-Za-z0-9._-]+\.(parquet|csv)$")
 _reference_df: pd.DataFrame | None = None
+
+
+def _allowed_data_roots() -> tuple[Path, ...]:
+    """Return resolved allowlisted roots for current_dataset reads."""
+    roots: list[Path] = []
+    for candidate in (Path("data"), Path(REFERENCE_DATA_PATH).expanduser().parent):
+        resolved = candidate.resolve()
+        if resolved not in roots:
+            roots.append(resolved)
+    return tuple(roots)
+
+
+def _path_is_within(path: Path, root: Path) -> bool:
+    try:
+        path.resolve().relative_to(root.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _reject_dataset_path() -> None:
+    raise HTTPException(
+        status_code=400,
+        detail="current_dataset must resolve under the allowlisted data root",
+    )
+
+
+def _normalized_under_root(path_text: str, root: Path) -> bool:
+    """Return True when a normalized path string stays inside root."""
+    root_norm = os.path.normcase(os.path.normpath(str(root)))
+    path_norm = os.path.normcase(os.path.normpath(path_text))
+    try:
+        return os.path.commonpath([root_norm, path_norm]) == root_norm
+    except ValueError:
+        return False
+
+
+def _allowlisted_dataset_file(filename: str) -> Path | None:
+    """Open only a sanitized basename under an allowlisted root."""
+    if _DATASET_FILE_RE.fullmatch(filename) is None:
+        _reject_dataset_path()
+    for root in _allowed_data_roots():
+        for folder in (root, root / "synthetic"):
+            candidate = folder / filename
+            if candidate.is_file() and _path_is_within(candidate, root):
+                return candidate
+    return None
+
+
+def _resolve_current_dataset(requested: str) -> Path | None:
+    """Resolve current_dataset under the allowlisted data root.
+
+    Returns None when the caller asked for the reference dataset, omitted a
+    path, or named a missing file under the root (demo / synthetic-drift path).
+    Raises HTTP 400 when the resolved path escapes every allowlisted root.
+    """
+    if requested is None or not str(requested).strip():
+        return None
+
+    text = str(requested).strip()
+    if "\x00" in text or ".." in Path(text.replace("\\", "/")).parts:
+        _reject_dataset_path()
+    if text == REFERENCE_DATA_PATH:
+        return None
+
+    filename = os.path.basename(text.replace("\\", "/"))
+    if Path(text).is_absolute() or (len(text) >= 2 and text[1] == ":"):
+        if not any(_normalized_under_root(text, root) for root in _allowed_data_roots()):
+            _reject_dataset_path()
+
+    resolved = _allowlisted_dataset_file(filename)
+    if resolved is None:
+        return None
+    reference = Path(REFERENCE_DATA_PATH).expanduser().resolve()
+    if resolved.resolve() == reference:
+        return None
+    return resolved
+
+
+def _require_safe_model_name(model_name: str) -> str:
+    if not model_name or _MODEL_NAME_RE.fullmatch(model_name) is None:
+        raise HTTPException(
+            status_code=400,
+            detail="model_name must match [A-Za-z0-9._-]+",
+        )
+    return model_name
+
+
+def _airflow_password() -> str | None:
+    """Return the Airflow password, or None when the trigger must be skipped.
+
+    The lab default `admin` is used only when AIRFLOW_PASSWORD is unset and
+    DRIFT_MONITOR_ALLOW_INSECURE_DEFAULTS=1 is set explicitly.
+    """
+    password = os.getenv("AIRFLOW_PASSWORD")
+    if password:
+        return password
+    if os.getenv("DRIFT_MONITOR_ALLOW_INSECURE_DEFAULTS") == "1":
+        logger.warning(
+            "AIRFLOW_PASSWORD unset; using lab default because "
+            "DRIFT_MONITOR_ALLOW_INSECURE_DEFAULTS=1"
+        )
+        return "admin"
+    logger.warning(
+        "Skipping Airflow retrain trigger: AIRFLOW_PASSWORD is unset. "
+        "Set AIRFLOW_PASSWORD, or set DRIFT_MONITOR_ALLOW_INSECURE_DEFAULTS=1 for lab use."
+    )
+    return None
 
 
 def _load_reference_df() -> pd.DataFrame:
@@ -91,11 +201,14 @@ def _load_reference_df() -> pd.DataFrame:
 
 def _trigger_airflow_retrain(model_name: str, psi_score: float) -> bool:
     """Trigger Airflow retrain DAG via REST API. Returns True if triggered successfully."""
+    password = _airflow_password()
+    if password is None:
+        return False
     try:
         # Airflow 3 API: exchange credentials for a JWT, then call /api/v2.
         token_resp = httpx.post(
             f"{AIRFLOW_URL}/auth/token",
-            json={"username": AIRFLOW_USER, "password": AIRFLOW_PASSWORD},
+            json={"username": AIRFLOW_USER, "password": password},
             timeout=10.0,
         )
         token_resp.raise_for_status()
@@ -177,6 +290,9 @@ def check_drift(req: DriftCheckRequest) -> DriftCheckResult:
     Triggers Airflow retrain DAG when PSI > RETRAIN_PSI_THRESHOLD (0.10).
     Updates Prometheus metrics ml_model_psi_score and ml_model_ks_statistic.
     """
+    model_name = _require_safe_model_name(req.model_name)
+    current_path = _resolve_current_dataset(req.current_dataset)
+
     try:
         reference_df = _load_reference_df()
     except FileNotFoundError as exc:
@@ -185,8 +301,7 @@ def check_drift(req: DriftCheckRequest) -> DriftCheckResult:
     # For current data: use same synthetic dataset with injected drift offset
     # In production: query Feast online store or live feature pipeline
     try:
-        current_path = Path(req.current_dataset)
-        if current_path.exists() and str(current_path) != REFERENCE_DATA_PATH:
+        if current_path is not None:
             current_df = pd.read_parquet(current_path)
         else:
             # Simulate a slight drift for demo (in production: real incoming data)
@@ -196,6 +311,8 @@ def check_drift(req: DriftCheckRequest) -> DriftCheckResult:
             if "cpu_usage_pct" in current_df.columns:
                 shift = rng.normal(0, 5, len(current_df))
                 current_df["cpu_usage_pct"] = (current_df["cpu_usage_pct"] + shift).clip(0, 100)
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.warning("Failed to load current dataset, using reference copy: %s", exc)
         current_df = reference_df.copy()
@@ -205,25 +322,25 @@ def check_drift(req: DriftCheckRequest) -> DriftCheckResult:
         current_df=current_df,
         primary_feature=req.primary_feature,
         report_output_dir=REPORT_DIR,
-        model_name=req.model_name,
+        model_name=model_name,
     )
 
     # Update Prometheus gauges (aligns with alert rule ml_model_psi_score)
-    ML_MODEL_PSI_SCORE.labels(model=req.model_name, feature=req.primary_feature).set(
+    ML_MODEL_PSI_SCORE.labels(model=model_name, feature=req.primary_feature).set(
         drift_metrics.psi_score
     )
-    ML_MODEL_KS_STAT.labels(model=req.model_name, feature=req.primary_feature).set(
+    ML_MODEL_KS_STAT.labels(model=model_name, feature=req.primary_feature).set(
         drift_metrics.ks_statistic
     )
 
     airflow_triggered = False
     if drift_metrics.retrain_triggered:
-        DRIFT_DETECTED.labels(model=req.model_name).inc()
-        RETRAIN_TRIGGERS.labels(model=req.model_name).inc()
-        airflow_triggered = _trigger_airflow_retrain(req.model_name, drift_metrics.psi_score)
+        DRIFT_DETECTED.labels(model=model_name).inc()
+        RETRAIN_TRIGGERS.labels(model=model_name).inc()
+        airflow_triggered = _trigger_airflow_retrain(model_name, drift_metrics.psi_score)
 
     return DriftCheckResult(
-        model_name=req.model_name,
+        model_name=model_name,
         ks_statistic=drift_metrics.ks_statistic,
         psi_score=drift_metrics.psi_score,
         nannyml_performance_estimate=drift_metrics.nannyml_performance_estimate,
