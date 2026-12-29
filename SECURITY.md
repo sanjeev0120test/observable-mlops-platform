@@ -61,6 +61,8 @@ with no additional platform bug.
 
 ## CI/CD
 
+- The `main` ruleset requires a pull request and `ci-ok`. Direct pushes to
+  `main` are blocked.
 - `ci.yml` is the required pull-request gate (`ci-ok`). Jobs install pinned
   dependency groups from `uv.lock` with `uv sync --frozen`.
 - Third-party Actions are pinned to full commit SHAs
