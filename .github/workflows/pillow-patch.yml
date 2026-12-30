@@ -135,4 +135,11 @@ jobs:
             echo "::error::CI failed for $branch: $url"
             exit 1
           fi
+          # The auto-merge sweep does not wait, so let other checks (CodeQL) finish.
+          for _ in $(seq 1 30); do
+            pending="$(gh pr view "$branch" --json statusCheckRollup \
+              --jq '[.statusCheckRollup[]? | select(.__typename == "CheckRun" and .status != "COMPLETED")] | length' || echo 0)"
+            [ "$pending" = 0 ] && break
+            sleep 10
+          done
           gh workflow run auto-merge.yml --ref main
