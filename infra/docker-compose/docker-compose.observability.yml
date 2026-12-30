@@ -85,7 +85,7 @@ services:
     mem_limit: 256m
 
   fluentbit:
-    image: fluent/fluent-bit:5.1.5
+    image: fluent/fluent-bit:5.2.2
     container_name: platform-fluentbit
     command: ["-c", "/fluent-bit/etc/fluent-bit.conf"]
     volumes:
