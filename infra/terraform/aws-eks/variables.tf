@@ -61,15 +61,27 @@ variable "inference_node_max_size" {
 }
 
 variable "enable_public_endpoint" {
-  description = "Expose the EKS API server publicly (restrict with endpoint_public_access_cidrs)"
+  description = "Expose the EKS API server publicly. Requires endpoint_public_access_cidrs."
   type        = bool
-  default     = true
+  default     = false
 }
 
 variable "endpoint_public_access_cidrs" {
-  description = "CIDRs allowed to reach a public API endpoint"
+  description = "CIDRs allowed to reach a public API endpoint, e.g. [\"203.0.113.10/32\"]"
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for c in var.endpoint_public_access_cidrs : can(cidrnetmask(c)) && !endswith(c, "/0")
+    ])
+    error_message = "endpoint_public_access_cidrs must be valid IPv4 CIDRs narrower than /0."
+  }
+
+  validation {
+    condition     = !var.enable_public_endpoint || length(var.endpoint_public_access_cidrs) > 0
+    error_message = "Set endpoint_public_access_cidrs when enable_public_endpoint is true."
+  }
 }
 
 variable "mlflow_artifact_bucket_name" {

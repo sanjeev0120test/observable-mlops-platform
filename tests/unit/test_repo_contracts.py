@@ -187,3 +187,19 @@ def test_ci_container_matrix_covers_every_service():
 def test_ci_ok_requires_every_ci_job():
     jobs = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]
     assert set(jobs["ci-ok"]["needs"]) == set(jobs) - {"ci-ok"}
+
+
+def test_eks_api_is_private_by_default():
+    variables = (ROOT / "infra/terraform/aws-eks/variables.tf").read_text(encoding="utf-8")
+    block = variables.split('variable "enable_public_endpoint"')[1].split("}")[0]
+    assert "default     = false" in block
+    assert "0.0.0.0/0" not in variables
+
+
+def test_trivy_scans_downloaded_modules_with_scoped_exceptions():
+    config = yaml.safe_load((ROOT / "trivy.yaml").read_text(encoding="utf-8"))
+    terraform = (config.get("misconfiguration") or {}).get("terraform") or {}
+    assert not terraform.get("exclude-downloaded-modules")
+    ignores = yaml.safe_load((ROOT / config["ignorefile"]).read_text(encoding="utf-8"))
+    for entry in ignores["misconfigurations"]:
+        assert entry["paths"] and entry["statement"], entry["id"]

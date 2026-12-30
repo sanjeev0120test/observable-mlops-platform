@@ -1,12 +1,10 @@
 # Filesystem scan policy for .github/workflows/security.yml.
 # Kyverno fixtures under tests/ are intentionally non-compliant so policy
-# tests can assert denials. Downloaded Terraform modules are third-party
-# defaults; first-party roots stay in infra/terraform.
+# tests can assert denials. Downloaded Terraform modules stay in scope, so
+# first-party inputs that weaken them are still reported.
+ignorefile: .trivyignore.yaml
 scan:
   skip-dirs:
     - docs
     - rehearsal-results
     - aiops/policies/kyverno/tests
-misconfiguration:
-  terraform:
-    exclude-downloaded-modules: true

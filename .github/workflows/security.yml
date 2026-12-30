@@ -15,6 +15,7 @@ on:
       - "pyproject.toml"
       - "uv.lock"
       - "trivy.yaml"
+      - ".trivyignore.yaml"
       - ".github/workflows/security.yml"
   schedule:
     - cron: "17 5 * * 1"
@@ -79,6 +80,7 @@ jobs:
           scanners: vuln,misconfig,secret
           skip-dirs: docs,rehearsal-results,aiops/policies/kyverno/tests
           trivy-config: trivy.yaml
+          trivyignores: .trivyignore.yaml
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           format: sarif

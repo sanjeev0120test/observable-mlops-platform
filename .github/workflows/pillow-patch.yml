@@ -4,7 +4,9 @@ name: pillow-patch
 # Pillow version, so Dependabot security updates cannot open the bump yet.
 # When PyPI publishes 13.1.0 or newer, this workflow refreshes uv.lock and
 # opens a pull request. GITHUB_TOKEN pull requests do not start later
-# workflows, so this job then dispatches ci.yml and auto-merge.yml.
+# workflows, so this job dispatches ci.yml and waits for it. Checks from a
+# dispatched run do not count toward the ruleset, so the result is copied to
+# a `ci-ok` commit status on the tested commit. auto-merge then lands the PR.
 
 on:
   schedule:
@@ -21,11 +23,12 @@ jobs:
   bump:
     name: bump pillow when patched
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: write
       pull-requests: write
       actions: write
+      statuses: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -106,5 +109,30 @@ jobs:
               --title "Bump transitive Pillow to the patched release" \
               --body-file "$body"
           fi
+          sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --jq .object.sha)"
+          status() {
+            gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context=ci-ok \
+              -f state="$1" -f description="$2" -f target_url="$3" >/dev/null
+          }
+          status pending "Waiting for dispatched CI" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           gh workflow run ci.yml --ref "$branch"
+          run_id=""
+          for _ in $(seq 1 30); do
+            run_id="$(gh run list --workflow ci.yml --branch "$branch" --commit "$sha" \
+              --event workflow_dispatch --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+            [ -n "$run_id" ] && break
+            sleep 5
+          done
+          if [ -z "$run_id" ]; then
+            echo "::error::dispatched ci run did not appear for $sha"
+            exit 1
+          fi
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id"
+          if gh run watch "$run_id" --exit-status --interval 20 >/dev/null; then
+            status success "Dispatched CI passed" "$url"
+          else
+            status failure "Dispatched CI failed" "$url"
+            echo "::error::CI failed for $branch: $url"
+            exit 1
+          fi
           gh workflow run auto-merge.yml --ref main

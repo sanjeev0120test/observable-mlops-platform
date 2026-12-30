@@ -1,4 +1,4 @@
-FROM python:3.14-slim
+FROM python:3.14-slim@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.7 /uv /usr/local/bin/uv
 
@@ -14,16 +14,16 @@ RUN uv pip install \
     fastapi==0.162.2 \
     "uvicorn[standard]==0.54.0" \
     pydantic==2.14.3 \
-    prometheus-client==0.26.0 \
+    prometheus-client==0.27.0 \
     httpx==0.28.1
 
 RUN uv pip install \
-    opentelemetry-api==1.45.2 \
-    opentelemetry-sdk==1.45.2 \
-    opentelemetry-exporter-otlp-proto-http==1.45.2 \
-    opentelemetry-instrumentation-fastapi==0.66b2 \
-    opentelemetry-instrumentation-logging==0.66b2 \
-    opentelemetry-instrumentation-httpx==0.66b2
+    opentelemetry-api==1.46.2 \
+    opentelemetry-sdk==1.46.2 \
+    opentelemetry-exporter-otlp-proto-http==1.46.2 \
+    opentelemetry-instrumentation-fastapi==0.67b2 \
+    opentelemetry-instrumentation-logging==0.67b2 \
+    opentelemetry-instrumentation-httpx==0.67b2
 
 COPY src/ /app/src/
 COPY runbooks/ /app/runbooks/

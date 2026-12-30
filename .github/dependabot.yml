@@ -28,6 +28,11 @@ updates:
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Feast caps prometheus-client in the feature-store fork of uv.lock, and
+      # Dependabot's exact upgrade applies to every fork. Bump it by hand with
+      # `uv lock --upgrade-package prometheus-client`.
+      - dependency-name: "prometheus-client"
+        update-types: ["version-update:semver-minor", "version-update:semver-patch"]
     open-pull-requests-limit: 5
     groups:
       python:

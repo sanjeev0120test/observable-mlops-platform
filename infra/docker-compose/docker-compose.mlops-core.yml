@@ -50,7 +50,7 @@ services:
     build:
       context: ./mlflow
       dockerfile: Dockerfile
-    image: observable-mlops-platform/mlflow:3.18.0
+    # Built locally from ./mlflow, whose Dockerfile pins the MLflow version.
     container_name: platform-mlflow
     command: >
       mlflow server
