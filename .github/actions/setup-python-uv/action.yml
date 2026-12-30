@@ -41,7 +41,6 @@ runs:
         enable-cache: "true"
         cache-dependency-glob: uv.lock
         cache-suffix: ${{ steps.key.outputs.suffix }}
-        cache-python: "true"
 
     - name: Sync locked dependency groups
       shell: bash
