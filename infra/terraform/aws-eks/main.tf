@@ -9,7 +9,8 @@
 #   IRSA roles for MLflow (artifact bucket) and the self-healing service (scoped K8s remediation)
 #
 # Apply:  terraform init && terraform apply -var environment=production
-# Then:   aws eks update-kubeconfig --name observable-mlops --region us-east-1
+# Then (inside the VPC, or see README.md for restricted public access):
+#         aws eks update-kubeconfig --name observable-mlops --region us-east-1
 #         kubectl apply -k ../../kubernetes/base/self-healing
 #         kubectl apply -k ../../kubernetes/base/model-trust
 
@@ -102,8 +103,10 @@ module "eks" {
   subnet_ids               = module.vpc.private_subnets
   control_plane_subnet_ids = module.vpc.private_subnets
 
-  endpoint_public_access       = var.enable_public_endpoint
-  endpoint_public_access_cidrs = var.endpoint_public_access_cidrs
+  endpoint_public_access = var.enable_public_endpoint
+  # EKS rejects an empty list. While public access is off the list is unused,
+  # so it falls back to the VPC range.
+  endpoint_public_access_cidrs = length(var.endpoint_public_access_cidrs) > 0 ? var.endpoint_public_access_cidrs : [var.vpc_cidr]
   endpoint_private_access      = true
 
   enable_cluster_creator_admin_permissions = true

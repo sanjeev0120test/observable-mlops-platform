@@ -1,0 +1,9 @@
+# Narrow, justified exceptions for .github/workflows/security.yml.
+misconfigurations:
+  - id: AWS-0104
+    paths:
+      - terraform-aws-modules/eks/aws/node_groups.tf
+    statement: >-
+      The upstream EKS module's recommended node egress rule. Nodes sit in
+      private subnets behind NAT and need outbound access for image pulls and
+      AWS APIs. Trivy reports any 0.0.0.0/0 egress, even when limited to 443.

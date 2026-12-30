@@ -17,7 +17,7 @@ repos:
 
   # Keep the ruff rev in lockstep with the `lint` group in pyproject.toml (used by ci.yml).
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.4
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: ["--fix"]

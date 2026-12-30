@@ -86,3 +86,7 @@ def test_pillow_patch_workflow_starts_required_ci_after_opening_a_pr():
     assert "enable-cache: false" in text
     assert "gh workflow run ci.yml" in text
     assert "gh workflow run auto-merge.yml" in text
+    # Dispatched checks do not satisfy the ruleset; the result is copied to a commit status.
+    assert "statuses: write" in text
+    assert "--exit-status" in text
+    assert "context=ci-ok" in text

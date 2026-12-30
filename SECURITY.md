@@ -59,6 +59,10 @@ with no additional platform bug.
 - Self-healing remediation is fail-closed when OPA is unreachable.
 - Containers run as UID 10001. CI starts changed services with a read-only root
   filesystem.
+- The EKS API endpoint in `infra/terraform/aws-eks` is private by default.
+  Public access needs an explicit CIDR list, and `/0` ranges are rejected.
+- Trivy scans downloaded Terraform modules. `.trivyignore.yaml` holds one
+  exception: the upstream EKS module's node egress rule (AWS-0104).
 
 ## CI/CD
 
@@ -100,9 +104,11 @@ First-party code does not import Pillow, ImageMath, or matplotlib. Dependabot
 alert #32 stays open because GitHub's advisory still lists no patched version,
 so security updates cannot open the bump yet. `.github/workflows/pillow-patch.yml`
 checks PyPI daily and opens a lockfile pull request as soon as Pillow 13.1.0 or
-newer is published. That job then starts `ci.yml` and auto-merge, because a
+newer is published. That job then starts `ci.yml` and waits for it, because a
 pull request opened with `GITHUB_TOKEN` does not start later workflows on its
-own. Auto-merge lands the bump after `ci-ok`.
+own. Checks from a dispatched run do not satisfy the ruleset, so the job copies
+the result to a `ci-ok` commit status on the tested commit. Auto-merge lands the
+bump after `ci-ok`.
 
 ## Disclosure
 
